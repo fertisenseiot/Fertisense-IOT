@@ -842,6 +842,41 @@ document.addEventListener("DOMContentLoaded", async () => {
 });
 window.addEventListener("hashchange", function() { const table = location.hash.replace("#", ""); if (table) loadTable(table); });
 
+
+/* ============================================================
+   🔄 SUBSCRIPTION RENEW FUNCTION
+   ============================================================ */
+function renew(id) {
+  // 1. Current data mein se us subscription row ko dhundo
+  const row = (currentData || []).find(r => (r.id || r.ID) == id);
+  if (!row) {
+    alert("Subscription record not found!");
+    return;
+  }
+
+  // 2. Nayi dates calculate karo (Aaj se 1 saal tak)
+  const today = new Date();
+  const nextYear = new Date();
+  nextYear.setFullYear(today.getFullYear() + 1);
+
+  const formatDate = (d) => d.toISOString().split('T')[0];
+
+  // 3. Naya renewal object banao (bina 'id' ke taaki naya record insert ho)
+  const renewData = {
+    Device_ID: row.Device_ID,
+    Subscription_ID: row.Subscription_ID,
+    Plan_ID: row.Plan_ID,
+    Subscription_Start_date: formatDate(today),
+    Subcription_End_date: formatDate(nextYear),
+    Payment_Date: formatDate(today)
+  };
+
+  // 4. Modal open karo aur title update karo
+  openModal(renewData);
+  document.getElementById('modalTitle').innerHTML = `<i class="bi bi-arrow-repeat me-2"></i> Renew Subscription`;
+  document.getElementById('submitBtnText').innerText = `Confirm Renewal`;
+}
+
 /* ============================================================
    🖨️ PRINT QR CODE UTILITY (Brother PT-D610BT | 24mm TZe Tape)
    ============================================================ */
