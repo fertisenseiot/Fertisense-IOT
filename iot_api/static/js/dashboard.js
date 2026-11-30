@@ -73,6 +73,48 @@ function formatTitle(table) {
   return t.replace(/\b\w+/g, word => word.toUpperCase() === word ? word : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).trim();
 }
 
+/* =====================================================
+   📅 GLOBAL CALENDAR SETTINGS (DD-MM-YYYY)
+   Applies to all date inputs across all regions
+   ===================================================== */
+function initGlobalCalendars() {
+  if (typeof flatpickr !== 'undefined') {
+    // Date-only fields: show DD-MM-YYYY, submit YYYY-MM-DD to backend
+    document.querySelectorAll('input[type="date"]').forEach(function (dateInput) {
+      if (dateInput._flatpickr) return;
+      flatpickr(dateInput, {
+        altInput: true,
+        altFormat: 'd-m-Y',
+        dateFormat: 'Y-m-d',
+        disableMobile: true,
+        allowInput: true
+      });
+    });
+
+    // Date + time fields: show DD-MM-YYYY with 12-hour AM/PM time
+    document.querySelectorAll('input.js-datetime-picker').forEach(function (dateTimeInput) {
+      if (dateTimeInput._flatpickr) return;
+      flatpickr(dateTimeInput, {
+        enableTime: true,
+        time_24hr: false,
+        dateFormat: 'Y-m-d H:i:S',
+        altInput: true,
+        altFormat: 'd-m-Y h:i K',
+        minuteIncrement: 1,
+        disableMobile: true,
+        allowInput: true
+      });
+    });
+  }
+}
+
+// Table display date formatter (DD-MM-YYYY)
+function formatDisplayDate(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+  const [y, m, d] = dateStr.split("-");
+  return `${d}-${m}-${y}`;
+}
+
 let currentTable="", currentData=[], dropdownData={}, dropdownLoaded = false; 
 let currentUser = null;
 
@@ -206,7 +248,7 @@ async function loadTable(table) {
         if (h === "UOM_ID") { const u = (dropdownData.uoms || []).find(u => u.UOM_ID == row[h]); cellVal = u ? `${u.UOM_NAME} (${u.UOM_ID})` : row[h]; }
         if (h === "Subscription_ID") { const p = (dropdownData.mastersubscriptioninfo || []).find(p => p.Subscription_ID == row[h]); cellVal = p ? `${p.Package_Name} (${p.Subscription_ID})` : row[h]; }
         if (h === "Plan_ID") { const p = (dropdownData.masterplantype || []).find(p => p.Plan_ID == row[h]); cellVal = p ? `${p.Plan_Name} (${p.Plan_ID})` : row[h]; }
-        if (/^\d{4}-\d{2}-\d{2}$/.test(cellVal)) { cellVal = new Date(cellVal).toLocaleDateString("en-GB", { year: "numeric", month: "short", day: "2-digit" }); }
+        if (/^\d{4}-\d{2}-\d{2}$/.test(String(cellVal))) { cellVal = formatDisplayDate(String(cellVal)); }
         return `<td>${cellVal}</td>`;
       }).join("");
 
@@ -370,6 +412,9 @@ async function openModal(row ={}){
     });
   }
 
+  // Global DD-MM-YYYY Calendar apply karo
+  initGlobalCalendars();
+
   bootstrap.Modal.getOrCreateInstance(document.getElementById('crudModal'), { backdrop: 'static', keyboard: false }).show();
 }
 
@@ -529,7 +574,7 @@ async function showDeviceStatusPopup() {
         subName = (pkg ? pkg.Package_Name : "") + (plan ? ` (${plan.Plan_Name})` : "");
         if (deviceSubs[0].Subcription_End_date) {
           const endDate = new Date(deviceSubs[0].Subcription_End_date);
-          validTill = endDate.toLocaleDateString("en-GB");
+          validTill = formatDisplayDate(deviceSubs[0].Subcription_End_date);
           validClass = endDate < now ? "bg-danger" : "bg-success";
         }
       }
@@ -817,11 +862,12 @@ function validatePhoneNumber(input) {
 }
 
 /* ============================================================
-   📱 RESPONSIVE SIDEBAR TOGGLE
+   📱 RESPONSIVE SIDEBAR TOGGLE & INIT
    ============================================================ */
 function toggleSidebar() { document.querySelector('.sidebar').classList.toggle('active'); document.querySelector('.sidebar-overlay').classList.toggle('active'); }
 document.querySelectorAll('.sidebar .nav-link:not(.collapsed)').forEach(link => { link.addEventListener('click', () => { if(window.innerWidth < 992) { document.querySelector('.sidebar').classList.remove('active'); document.querySelector('.sidebar-overlay').classList.remove('active'); } }); });
-document.addEventListener("DOMContentLoaded", async () => { 
+
+async function initializeLayout() {
     try {
         const userRes = await fetch(BASE_URL + "/api/currentuser/", { credentials: "include" });
         currentUser = await userRes.json();
@@ -831,7 +877,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     await loadDropdowns(); 
     populateUserDropdown(); 
     updateSummary(); 
-});
+    initGlobalCalendars();
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initializeLayout, { once: true });
+} else {
+    initializeLayout();
+}
+
 window.addEventListener("hashchange", function() { const table = location.hash.replace("#", ""); if (table) loadTable(table); });
 
 /* ============================================================
