@@ -32,7 +32,7 @@ const HEADER_LABELS = {
   CENTRE_ID: "CENTRE NAME", SENSOR_ID: "SENSOR NAME", PARAMETER_ID: "PARAMETER NAME",
   ROLE_ID: "ROLE NAME", UOM_ID: "UNIT", USER_ID: "USER NAME", CATEGORY_ID: "CATEGORY NAME",
   Subscription_ID:"Subscription_Name", Plan_ID:"Plan_Name", IS_HARDWARE_PAYMENT_DONE: "HW PAYMENT",
-  CREATED_BY: "CREATED BY", created_by: "CREATED BY" // 🔥 Yahan add karna hai
+  CREATED_BY: "CREATED BY", created_by: "CREATED BY"
 };
 
 const PRIMARY_KEYS = {
@@ -74,7 +74,7 @@ function formatTitle(table) {
 }
 
 let currentTable="", currentData=[], dropdownData={}, dropdownLoaded = false; 
-let currentUser = null; // 🔥 Yahan add karo
+let currentUser = null;
 
 async function loadDropdowns(){
   if (dropdownLoaded) return; 
@@ -97,19 +97,16 @@ function populateUserDropdown(){
 function sortDescending(table, data) {
   if (!data || data.length === 0) return data;
   
-  // Table ki main ID (Primary Key) nikalo
   const pk = PRIMARY_KEYS[table];
   
   if (table === "mastersubscriptionhistory") {
       return data[0].id ? data.sort((a,b)=>b.id-a.id) : data.sort((a,b)=>new Date(b.Subscription_Start_date)-new Date(a.Subscription_Start_date));
   }
 
-  // 🚀 NAYA LOGIC: Hamesha Table ki Main ID (jaise DEVICE_ID) se sabse naya sabse upar (Descending)
   if (pk && data[0][pk] !== undefined && data[0][pk] !== null) {
       return data.sort((a, b) => Number(b[pk]) - Number(a[pk]));
   }
 
-  // Backup sorting methods (Dates aur dusre numbers ke liye)
   const dateKeys = Object.keys(data[0]).filter(k => k.toLowerCase().includes("date") || k.toLowerCase().includes("time"));
   if (dateKeys.length) return data.sort((a,b)=>new Date(b[dateKeys[0]])-new Date(a[dateKeys[0]]));
   
@@ -162,8 +159,10 @@ async function loadTable(table) {
   if (currentTable === "mastersensor" && !headers.includes("SENSOR_ID")) headers.push("SENSOR_ID");
   if (currentTable === "masterparameter" && !headers.includes("PARAMETER_ID")) headers.push("PARAMETER_ID");
 
-  const displayHeaders = headers.map(h => ["masterorganizations","mastercentre","masterdevices","mastersensor","masterparameter","masteruom","createuser","masterrole","sensorparameterlink","devicesensorlink","userorganizationcentrelink","masternotificationtime","devicescategory","devicealarmlog","devicereadinglog","mastersubscriptioninfo","masterplantype","mastersubscriptionhistory"].includes(currentTable) && h === pk ? "S_NO" : (HEADER_LABELS[h] || h));
-  if (currentTable === "masterdevices") displayHeaders.push("DEVICE_ID");
+  const displayHeaders = headers.map(h => {
+    if (currentTable === "masterdevices" && h === "DEVICE_ID") return "DEVICE_ID";
+    return ["masterorganizations","mastercentre","mastersensor","masterparameter","masteruom","createuser","masterrole","sensorparameterlink","devicesensorlink","userorganizationcentrelink","masternotificationtime","devicescategory","devicealarmlog","devicereadinglog","mastersubscriptioninfo","masterplantype","mastersubscriptionhistory"].includes(currentTable) && h === pk ? "S_NO" : (HEADER_LABELS[h] || h);
+  });
   if (currentTable === "mastersensor") displayHeaders.push("SENSOR_ID");
   if (currentTable === "masterparameter") displayHeaders.push("PARAMETER_ID");
 
@@ -178,11 +177,11 @@ async function loadTable(table) {
         let cellVal = row[h] ?? "";
         if (h === "SEND_SMS" || h === "SEND_EMAIL") cellVal = (row[h] === true || row[h] === 1 || row[h] === "true") ? "Yes" : "No";
         if (currentTable === "masterdevices" && h === "IS_HARDWARE_PAYMENT_DONE") cellVal = row[h] == 1 ? "Yes" : "No";
-        if (h === pk && ["masterorganizations","mastercentre","masterdevices","mastersensor","masterparameter","masteruom","createuser","masterrole","sensorparameterlink","devicesensorlink","userorganizationcentrelink","masternotificationtime","devicescategory","devicereadinglog","devicealarmlog","mastersubscriptioninfo","masterplantype","mastersubscriptionhistory"].includes(currentTable)) return `<td>${rowIdx + 1}</td>`;
+        if (h === pk && ["masterorganizations","mastercentre","mastersensor","masterparameter","masteruom","createuser","masterrole","sensorparameterlink","devicesensorlink","userorganizationcentrelink","masternotificationtime","devicescategory","devicereadinglog","devicealarmlog","mastersubscriptioninfo","masterplantype","mastersubscriptionhistory"].includes(currentTable)) return `<td>${rowIdx + 1}</td>`;
 
         if (h === "ORG_ID" || h === "ORGANIZATION_ID") { const org = (dropdownData.orgs || []).find(o => o.ORGANIZATION_ID == row[h]); cellVal = org ? `${org.ORGANIZATION_NAME} (${org.ORGANIZATION_ID})` : row[h]; }
         if (h === "CENTRE_ID") { const c = (dropdownData.centres || []).find(c => c.CENTRE_ID == row[h]); cellVal = c ? `${c.CENTRE_NAME} (${c.CENTRE_ID})` : row[h]; }
-       if (h === "CREATED_BY" || h === "created_by") {
+        if (h === "CREATED_BY" || h === "created_by") {
             let creatorId = row[h] ?? row["CREATED_BY"] ?? row["created_by"];
             if (typeof creatorId === 'object' && creatorId !== null) {
                 creatorId = creatorId.USER_ID || creatorId.id;
@@ -211,7 +210,6 @@ async function loadTable(table) {
         return `<td>${cellVal}</td>`;
       }).join("");
 
-      if (currentTable === "masterdevices") rowCells += `<td>${row.DEVICE_ID || ""}</td>`;
       if (currentTable === "mastersensor") rowCells += `<td>${row.SENSOR_ID || ""}</td>`;
       if (currentTable === "masterparameter") rowCells += `<td>${row.PARAMETER_ID || ""}</td>`;
 
@@ -233,7 +231,6 @@ async function loadTable(table) {
             <div class="d-flex align-items-center">
               <button class="btn-action edit me-2" onclick='openModal(${JSON.stringify(row)})' title="Edit"><i class="bi bi-pencil"></i></button>
               
-              <!-- 👇 Bulletproof QR Print Button (Poora row pass kar rahe hain) -->
               <button class="btn btn-sm btn-outline-dark me-3 rounded-circle" onclick='printQRCode(${JSON.stringify(row)})' title="Print QR" style="width:30px; height:30px; padding:0; display:flex; align-items:center; justify-content:center;">
                 <i class="bi bi-qr-code"></i>
               </button>
@@ -272,7 +269,7 @@ async function openModal(row ={}){
 
   const fieldsDiv = document.getElementById('modalFields'); fieldsDiv.innerHTML = "";
 
-if (currentTable === "masterdevices") {
+  if (currentTable === "masterdevices") {
     fieldsDiv.innerHTML = `
       <input type="hidden" name="DEVICE_ID" value="${row.DEVICE_ID ?? ''}">
       
@@ -304,27 +301,27 @@ if (currentTable === "masterdevices") {
       <div class="col-12 mb-2"><label class="form-label">DEVICE</label><select class="form-select" name="DEVICE_ID"><option value="">-- Choose Device --</option>${(dropdownData.devices || []).sort((a,b)=>b.DEVICE_ID-a.DEVICE_ID).map(d=>`<option value="${d.DEVICE_ID}" ${row.DEVICE_ID==d.DEVICE_ID?'selected':''}>${d.DEVICE_NAME} (${d.DEVICE_ID})</option>`).join("")}</select></div>
       <div class="col-12 mb-2"><label class="form-label">SENSOR</label><select class="form-select" name="SENSOR_ID"><option value="">-- Choose Sensor --</option>${(dropdownData.sensors || []).sort((a,b)=>b.SENSOR_ID-a.SENSOR_ID).map(s=>`<option value="${s.SENSOR_ID}" ${row.SENSOR_ID==s.SENSOR_ID?'selected':''}>${s.SENSOR_NAME} (${s.SENSOR_ID})</option>`).join("")}</select></div>`;
   } 
-else if (currentTable === "createuser") {
+  else if (currentTable === "createuser") {
     const d = new Date(); const n = new Date(d); n.setFullYear(d.getFullYear() + 1);
     fieldsDiv.innerHTML = `<input type="hidden" name="USER_ID" value="${row.USER_ID ?? ''}">
       <div class="col-md-6 mb-1"><label class="form-label">Actual Name</label><input type="text" class="form-control" name="ACTUAL_NAME" value="${row.ACTUAL_NAME ?? ''}" ${autoCapStr}></div>
       <div class="col-md-6 mb-1"><label class="form-label">Username</label><input type="text" class="form-control" name="USERNAME" value="${row.USERNAME ?? ''}" ${autoCapStr}></div>
       <div class="col-md-6 mb-1"><label class="form-label">Role</label><select class="form-select" name="ROLE_ID"><option value="">-- Choose Role --</option>${(dropdownData.roles || []).map(r => `<option value="${r.ROLE_ID}" ${(String(r.ROLE_ID) === String(row.ROLE_ID ?? "")) ? "selected" : ""}>${r.ROLE_NAME} (${r.ROLE_ID})</option>`).join("")}</select></div>
       <div class="col-md-6 mb-1">
-    <label class="form-label">Phone</label>
-    <input
-        type="text"
-        class="form-control"
-        name="PHONE"
-        id="PHONE"
-        value="${row.PHONE ?? ''}"
-        inputmode="text"
-        placeholder="9876543210, 9123456789"
-        required
-        oninput="validatePhoneNumber(this)"
-    >
-    <small class="text-danger d-none" id="phoneError"></small>
-</div>
+        <label class="form-label">Phone</label>
+        <input
+            type="text"
+            class="form-control"
+            name="PHONE"
+            id="PHONE"
+            value="${row.PHONE ?? ''}"
+            inputmode="text"
+            placeholder="9876543210, 9123456789"
+            required
+            oninput="validatePhoneNumber(this)"
+        >
+        <small class="text-danger d-none" id="phoneError"></small>
+      </div>
       <div class="col-md-12 mb-1"><label class="form-label">Email</label><input type="email" class="form-control" name="EMAIL" value="${row.EMAIL ?? ''}"></div>
       <div class="col-12 mb-1 d-flex align-items-center py-1">
         <div class="form-check me-4"><input class="form-check-input" type="checkbox" name="SEND_SMS" ${row.SEND_SMS ? "checked" : ""}><label class="form-check-label small">Send SMS</label></div>
@@ -383,18 +380,15 @@ document.getElementById('crudForm').addEventListener('submit', async function(e)
   e.preventDefault();
 
   if (currentTable === "createuser") {
-
     const phoneInput = this.querySelector('[name="PHONE"]');
-
     if (phoneInput && !validatePhoneNumber(phoneInput)) {
         return;
     }
-}
+  }
   const form = new FormData(this); let payload = {}; form.forEach((v,k)=>payload[k]=v);
 
   Object.keys(payload).forEach(k => { if (payload[k] === "" || payload[k] === undefined) delete payload[k]; });
   
-  // 🔥 YAHAN ADD KARNA HAI: Role ID aur Created By fix karne ke liye
   if(payload["ROLE_ID"]) payload["ROLE_ID"] = parseInt(payload["ROLE_ID"]);
   if(!payload["CREATED_BY"] && currentUser) {
       payload["CREATED_BY"] = currentUser.USER_ID; 
@@ -410,7 +404,7 @@ document.getElementById('crudForm').addEventListener('submit', async function(e)
   const originalText = document.getElementById('submitBtnText').innerText;
   submitBtn.disabled = true; document.getElementById('submitBtnText').innerText = "Processing...";
 
-try {
+  try {
     if (currentTable === "masterdevices") {
         if(!isEdit) {
             let dRes = await fetch(API.masterdevices, { 
@@ -482,7 +476,7 @@ async function deleteRow(id){
 }
 
 /* ============================================================
-   📈 SUMMARY CARDS & POPUPS (RESTORED)
+   📈 SUMMARY CARDS & POPUPS
    ============================================================ */
 async function updateSummary(){
   if (!dropdownLoaded) await loadDropdowns();
@@ -781,9 +775,7 @@ function validatePhoneNumber(input) {
 
     if (!value.trim()) return true;
 
-    // Comma se separate numbers
     const numbers = value.split(",").map(num => num.trim());
-
     let errorMessage = "";
 
     if (numbers.some(num => num === "")) {
@@ -842,26 +834,22 @@ document.addEventListener("DOMContentLoaded", async () => {
 });
 window.addEventListener("hashchange", function() { const table = location.hash.replace("#", ""); if (table) loadTable(table); });
 
-
 /* ============================================================
    🔄 SUBSCRIPTION RENEW FUNCTION
    ============================================================ */
 function renew(id) {
-  // 1. Current data mein se us subscription row ko dhundo
   const row = (currentData || []).find(r => (r.id || r.ID) == id);
   if (!row) {
     alert("Subscription record not found!");
     return;
   }
 
-  // 2. Nayi dates calculate karo (Aaj se 1 saal tak)
   const today = new Date();
   const nextYear = new Date();
   nextYear.setFullYear(today.getFullYear() + 1);
 
   const formatDate = (d) => d.toISOString().split('T')[0];
 
-  // 3. Naya renewal object banao (bina 'id' ke taaki naya record insert ho)
   const renewData = {
     Device_ID: row.Device_ID,
     Subscription_ID: row.Subscription_ID,
@@ -871,7 +859,6 @@ function renew(id) {
     Payment_Date: formatDate(today)
   };
 
-  // 4. Modal open karo aur title update karo
   openModal(renewData);
   document.getElementById('modalTitle').innerHTML = `<i class="bi bi-arrow-repeat me-2"></i> Renew Subscription`;
   document.getElementById('submitBtnText').innerText = `Confirm Renewal`;
@@ -881,10 +868,8 @@ function renew(id) {
    🖨️ PRINT QR CODE UTILITY (Brother PT-D610BT | 24mm TZe Tape)
    ============================================================ */
 function printQRCode(row) {
-// 👇 1. BACKEND SE BANA BANAYA SERIAL NO UTHAO AUR "S/N:" LAGA DO
     let serialNo = row.DEVICE_SERIAL_NO || "N/A"; 
     
-    // Agar S/N: nahi laga hai toh khud laga do
     if (!serialNo.startsWith("S/N:")) {
         serialNo = "S/N:" + serialNo;
     }
@@ -892,7 +877,6 @@ function printQRCode(row) {
     const categoryId = row.CATEGORY_ID;
     const macId = row.DEVICE_MACID;
 
-    // 2. CATEGORY NAME NIKALO (PRINTING KE LIYE)
     let catName = "DEVICE";
     if (dropdownData.devicescategory) {
         const cat = dropdownData.devicescategory.find(c => c.CATEGORY_ID == categoryId);
@@ -901,10 +885,6 @@ function printQRCode(row) {
         }
     }
 
-    // 👇 Yahan se wo lamba chauda Date() aur prefix wala logic hata diya hai 
-    // kyunki backend ab wo sab khud handle karke DEVICE_SERIAL_NO bhej raha hai!
-
-    // 3. QR CODE KA URL SET KARO
     const qrDataToScan = macId || "NO-MAC";
     const qrUrl = `https://bwipjs-api.metafloor.com/?bcid=datamatrix&text=${encodeURIComponent(qrDataToScan)}&scale=4`;
 
