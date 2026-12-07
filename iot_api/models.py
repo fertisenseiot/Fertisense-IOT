@@ -9,6 +9,13 @@ import sib_api_v3_sdk
 from sib_api_v3_sdk.rest import ApiException
 import pytz
 from django.utils import timezone
+import re
+from datetime import timedelta
+from xml.sax.saxutils import escape
+import urllib3
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+
 
 device_name =""
 dev_reading =""
@@ -58,15 +65,16 @@ def has_active_subscription(device_id):  # 👈 Spelling theek ki (subscription)
         return False
 
     return sub.computed_status == "Active"
-def send_sms(phone, message):
-    params = {
-        "user_name": SMS_USER,
-        "user_password": SMS_PASS,
-        "mobile": phone,
-        "sender_id": SENDER_ID,
-        "type": "F",
-        "text": message
-    }
+
+# def send_sms(phone, message):
+#     params = {
+#         "user_name": SMS_USER,
+#         "user_password": SMS_PASS,
+#         "mobile": phone,
+#         "sender_id": SENDER_ID,
+#         "type": "F",
+#         "text": message
+    # }
     # try:
     #     resp = requests.get(SMS_API_URL, params=params, timeout=10)
     #     print("🔎 SMS API Response:", resp.text)
@@ -79,30 +87,165 @@ def send_sms(phone, message):
     #     print("❌ SMS Error:", e)
     # return False
 
+    # try:
+    #     resp = requests.get(SMS_API_URL, params=params, timeout=10)
+    #     print("🔎 SMS API Response:", resp.text)
+
+    #     response_text = resp.text.lower()
+
+    #     # --- UniversalSMS success formats ---
+    #     if (
+    #         resp.status_code == 200 and (
+    #             "success" in response_text
+    #             or "sent" in response_text
+    #             or "universal" in response_text
+    #             or response_text.startswith("kp")  # token-based success
+    #         )
+    #     ):
+    #         print(f"✅ SMS sent to {phone}")
+    #         return True
+    #     else:
+    #         print(f"❌ SMS failed for {phone} - API did not return success keyword")
+    #         return False
+
+    # except Exception as e:
+    #     print("❌ SMS Error:", e)
+    #     return False
+# ======= old function=========
+
+# ================== SMS Config (VALUEFIRST XML API)(new function) ==================
+VF_API_KEY = os.getenv("VF_API_KEY")
+VF_TOKEN_URL = "https://203.212.70.100/psms/api/messages/token?action=generate"
+VF_SMS_URL = "https://203.212.70.100/psms/servlet/psms.Eservice2"
+SENDER_ID = "FRTLLP"
+
+
+def get_valid_vf_token():
+    """Django ORM se valid Bearer Token nikalta hai; expiry se 24h pehle auto-rotate karta hai."""
+    if not VF_API_KEY:
+        print("❌ ERROR: VF_API_KEY not found in environment variables!")
+        return None
+
+    old_token = None
+    now_naive = datetime.now(IST).replace(tzinfo=None)
+
     try:
-        resp = requests.get(SMS_API_URL, params=params, timeout=10)
-        print("🔎 SMS API Response:", resp.text)
+        row = SmsApiToken.objects.filter(id=1).first()
+        if row and row.token and row.expiry_date:
+            old_token = row.token
+            exp = row.expiry_date.replace(tzinfo=None) if timezone.is_aware(row.expiry_date) else row.expiry_date
+            if exp > (now_naive + timedelta(hours=24)):
+                return old_token
 
-        response_text = resp.text.lower()
+        print("🔄 Generating/Rotating ValueFirst Bearer Token (Django)...")
+        headers = {
+            "apikey": VF_API_KEY,
+            "Content-Type": "application/json"
+        }
+        payload = {"old_token": old_token} if old_token else {}
 
-        # --- UniversalSMS success formats ---
-        if (
-            resp.status_code == 200 and (
-                "success" in response_text
-                or "sent" in response_text
-                or "universal" in response_text
-                or response_text.startswith("kp")  # token-based success
-            )
-        ):
-            print(f"✅ SMS sent to {phone}")
-            return True
-        else:
-            print(f"❌ SMS failed for {phone} - API did not return success keyword")
-            return False
+        res = requests.post(
+            VF_TOKEN_URL,
+            headers=headers,
+            json=payload,
+            timeout=15,
+            verify=False
+        )
+        res.raise_for_status()
+        data = res.json()
+
+        new_token = data.get("token")
+        expiry_str = data.get("expiryDate")  # "YYYY-MM-DD HH:MM:SS"
+
+        if not new_token or not expiry_str:
+            print("❌ Invalid token response:", data)
+            return None
+
+        expiry_dt = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
+
+        SmsApiToken.objects.update_or_create(
+            id=1,
+            defaults={"token": new_token, "expiry_date": expiry_dt}
+        )
+        print(f"✅ New ValueFirst token saved! Expires on: {expiry_dt}")
+        return new_token
 
     except Exception as e:
-        print("❌ SMS Error:", e)
-        return False
+        print("❌ Error getting ValueFirst token:", e)
+        return None
+
+
+def format_sms_phone(phone):
+    digits = re.sub(r"\D", "", str(phone))
+    if len(digits) == 10:
+        return "91" + digits
+    return digits
+
+
+# ================== TEST WHITELIST ==================
+TEST_VF_PHONES = {"917355383021"}  # <-- Yahan apna test number daalo (91 ke saath)
+
+
+def send_sms_old(phone, message):
+    print("🔹 [OLD SMS] Sending...")
+    try:
+        params = {
+            "user_name": SMS_USER,
+            "user_password": SMS_PASS,
+            "mobile": phone,
+            "sender_id": SENDER_ID,
+            "type": "F",
+            "text": message
+        }
+        response = requests.get(SMS_API_URL, params=params, timeout=10)
+        print("✅ [OLD SMS] Response:", response.text)
+    except Exception as e:
+        print("❌ [OLD SMS] failed:", e)
+
+
+def send_sms(phone, message):
+    clean_phone = format_sms_phone(phone)
+
+    # Agar test number nahi hai -> purane API se bhejo (Production safe)
+    if clean_phone not in TEST_VF_PHONES:
+        send_sms_old(phone, message)
+        return
+
+    # Sirf TEST_VF_PHONES ke liye naya ValueFirst API chalega
+    print(f"🧪 [TEST MODE] Sending SMS via ValueFirst XML API to {clean_phone}...")
+    try:
+        token = get_valid_vf_token()
+        if not token:
+            print("❌ SMS aborted: Could not obtain Bearer Token.")
+            return
+
+        safe_text = escape(message, {'"': "&quot;", "'": "&apos;"})
+
+        xml_payload = f"""<?xml version="1.0" encoding="ISO-8859-1"?>
+<!DOCTYPE MESSAGE SYSTEM "http://127.0.0.1:80/psms/dtd/messagev12.dtd">
+<MESSAGE VER="1.2">
+    <USER />
+    <SMS UDH="0" CODING="1" TEXT="{safe_text}" PROPERTY="0" ID="1">
+        <ADDRESS FROM="{SENDER_ID}" TO="{clean_phone}" SEQ="1" />
+    </SMS>
+</MESSAGE>"""
+
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/xml"
+        }
+
+        response = requests.post(
+            VF_SMS_URL,
+            headers=headers,
+            data=xml_payload.encode("utf-8"),
+            timeout=15,
+            verify=False
+        )
+        print(f"✅ [VF SMS] API Response ({response.status_code}):", response.text)
+
+    except Exception as e:
+        print("❌ [VF SMS] failed:", e)
 
 # ================== Email Function ==================
 def send_email_brevo(to_email, subject, html_content):
@@ -987,3 +1130,13 @@ class FailedEmailQueue(models.Model):
 
     class Meta:
         db_table = 'failed_email_queue'
+
+class SmsApiToken(models.Model):
+    id = models.IntegerField(primary_key=True, default=1)
+    token = models.TextField()
+    expiry_date = models.DateTimeField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "sms_api_token"
+
