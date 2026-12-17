@@ -664,17 +664,26 @@ class AddReadingByMacIdView(APIView):
                     "error": f"Parameter ID {param_id} is not linked to any sensor on this device."
                 }, status=status.HTTP_404_NOT_FOUND)
 
-            # 👇 NAYA LOGIC: Check for 'Device only' (Subscription_ID = 3) OR 'Lifetime' (Plan_ID = 2)
+                    # 👇 NAYA LOGIC: Check for 'Device only' (3), 'Lifetime' (2), OR 'Expired / No Subscription'
             is_device_only_or_lifetime = False
+            is_expired_or_no_sub = False
+            today = date.today()
+
             active_sub = SubscriptionHistory.objects.filter(
                 Device_ID=device.DEVICE_ID
             ).order_by('-Subcription_End_date', '-Subscription_Start_date').first()
             
-            if active_sub and (active_sub.Subscription_ID == 3 or active_sub.Plan_ID == 2):
+            if not active_sub:
+                is_expired_or_no_sub = True
+            elif active_sub.Subscription_ID == 3 or active_sub.Plan_ID == 2:
                 is_device_only_or_lifetime = True
+            elif active_sub.Subcription_End_date and today > active_sub.Subcription_End_date:
+                is_expired_or_no_sub = True
+            elif active_sub.Subscription_Start_date and today < active_sub.Subscription_Start_date:
+                is_expired_or_no_sub = True  # Future plan abhi start nahi hua
 
-            # 🚀 VIP LOGIC: Agar VOC NAHI hai AUR plan 'Device Only/Lifetime' NAHI hai, tabhi Reading DB mein save hogi!
-            if not is_voc and not is_device_only_or_lifetime:
+            # 🚀 VIP LOGIC: Agar VOC NAHI hai, 'Device Only/Lifetime' NAHI hai, AUR Subscription ACTIVE hai, tabhi save hoga!
+            if not is_voc and not is_device_only_or_lifetime and not is_expired_or_no_sub:
                 DeviceReadingLog.objects.create(
                     DEVICE_ID=device.DEVICE_ID, 
                     SENSOR_ID=sensor_param.SENSOR_ID, 
@@ -688,8 +697,11 @@ class AddReadingByMacIdView(APIView):
                 msg = "Reading saved successfully! Device auto-registered if it was new."
             elif is_device_only_or_lifetime:
                 msg = "Device is on 'Device only' or 'Lifetime' plan. Reading data ignored and not saved to DB."
+            elif is_expired_or_no_sub:
+                msg = "Subscription expired or not active. Reading data ignored and not saved to DB."
             else:
                 msg = "VOC hardware connected! Device registered but Reading & Subscription intentionally skipped."
+
 
             return Response({
                 "status": 1,
