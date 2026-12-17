@@ -388,10 +388,16 @@ class DeviceReadingLog(models.Model):
     def save(self, *args, **kwargs):
         from .models import MasterParameter, DeviceAlarmLog
 
+        # 👇 EXACT YAHAN ADD KARO
+        if not has_active_subscription(self.DEVICE_ID):
+            print(f"⛔ Reading ignored for Device {self.DEVICE_ID}: Subscription expired or inactive.")
+            return
+
         # 🔹 IST datetime
         now_dt = timezone.now().astimezone(IST)
         norm_date = now_dt.date()
         norm_time = now_dt.time().replace(microsecond=0)
+
 
         # 🔹 Step 1: Set reading date/time if not provided
         if not self.READING_DATE:
